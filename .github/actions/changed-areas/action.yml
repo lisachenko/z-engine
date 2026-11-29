@@ -1,0 +1,79 @@
+name: Changed areas
+description: >-
+  Classifies what a push or pull request touches, so CI runs only the job groups the
+  change can affect. Needs a checkout with full history (fetch-depth 0) before it.
+
+# Three areas, each consumed through a job-level `if:` (never workflow-level `paths:`):
+# a job skipped by `if:` reports as "skipped", which satisfies a required status check,
+# whereas a workflow that never starts leaves a required check pending forever.
+#
+#   code     tests and quality gates - false only for documentation-only changes
+#   headers  the header-drift jobs - pull requests that touch generated artifacts, the
+#            generator or ci.yml, every push to a version branch (a post-merge signal
+#            that never blocks a pull request), and the nightly schedule. Upstream PHP
+#            patch releases change the generated headers without any commit here; a
+#            pull request about something else must not go red because of that.
+#   perf     the informational benchmark - code that can move its numbers
+outputs:
+  code:
+    description: "'true' when the tests and quality gates must run"
+    value: ${{ steps.classify.outputs.code }}
+  headers:
+    description: "'true' when the header-drift jobs must run"
+    value: ${{ steps.classify.outputs.headers }}
+  perf:
+    description: "'true' when the performance benchmark must run"
+    value: ${{ steps.classify.outputs.perf }}
+
+runs:
+  using: composite
+  steps:
+    - id: classify
+      shell: bash
+      env:
+        EVENT_NAME: ${{ github.event_name }}
+        BEFORE: ${{ github.event.before }}
+      run: |
+        set -euo pipefail
+        emit() {
+          echo "::notice::changed areas: code=$1 headers=$2 perf=$3"
+          { echo "code=$1"; echo "headers=$2"; echo "perf=$3"; } >> "$GITHUB_OUTPUT"
+        }
+
+        case "$EVENT_NAME" in
+          schedule) emit false true false; exit 0 ;;
+          pull_request)
+            # actions/checkout checks out the merge commit: its first parent is the base tip
+            range=(HEAD^1 HEAD) ;;
+          push)
+            if [ -z "$BEFORE" ] || [ "$BEFORE" = 0000000000000000000000000000000000000000 ]; then
+              emit true true true; exit 0
+            fi
+            range=("$BEFORE" HEAD) ;;
+          *) emit true true true; exit 0 ;;
+        esac
+
+        # An unreachable base (a force-push, a shallow clone) means we cannot tell: run everything
+        if ! files=$(git diff --name-only "${range[@]}" 2>/dev/null); then
+          emit true true true; exit 0
+        fi
+
+        code=false headers=false perf=false
+        while IFS= read -r file; do
+          [ -n "$file" ] || continue
+          case "$file" in
+            *.md|docs/*|LICENSE|.github/ISSUE_TEMPLATE/*) ;;
+            *) code=true ;;
+          esac
+          case "$file" in
+            include/*|stubs/*|.phpstorm.meta.php|tools/generator/*|.github/workflows/ci.yml|.github/actions/changed-areas/*)
+              headers=true ;;
+          esac
+          case "$file" in
+            src/*|tests/*|include/*|composer.json|phpunit.xml.dist|.github/workflows/performance.yml|.github/actions/changed-areas/*)
+              perf=true ;;
+          esac
+        done <<< "$files"
+
+        [ "$EVENT_NAME" = push ] && headers=true
+        emit "$code" "$headers" "$perf"
