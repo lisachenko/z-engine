@@ -23,9 +23,29 @@ env:
   PHP_MINOR: '8.5'
 
 jobs:
+  # Classifies the change once; every job below runs only for the areas it can affect
+  # (.github/actions/changed-areas). A documentation-only change skips the matrix, and
+  # the header-drift jobs no longer gate pull requests that do not touch generated
+  # artifacts or the generator.
+  changes:
+    name: Changed areas
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.areas.outputs.code }}
+      headers: ${{ steps.areas.outputs.headers }}
+      perf: ${{ steps.areas.outputs.perf }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: areas
+        uses: ./.github/actions/changed-areas
+
   benchmark:
     name: Performance group (informational)
     runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.perf == 'true'
     # INFORMATIONAL, not a merge gate. The only test in the `performance` group
     # (tests/Performance/GeneratedFunctionBenchmarkTest.php) asserts a wall-clock
     # RATIO between a generated function and a hand-declared one. That verdict is

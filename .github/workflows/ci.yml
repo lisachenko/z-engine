@@ -6,6 +6,12 @@ on:
       - master
       - '[0-9].[0-9]'
   pull_request:
+  # Nightly header drift (GitHub runs schedules on the default branch only): upstream
+  # PHP patch releases change the generated headers without any commit here, so this is
+  # where that drift surfaces, instead of on an unrelated pull request.
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
 
 # Build and test only: no job here writes to the repository or its API.
 permissions:
@@ -23,9 +29,29 @@ env:
   PHP_MINOR: '8.5'
 
 jobs:
+  # Classifies the change once; every job below runs only for the areas it can affect
+  # (.github/actions/changed-areas). A documentation-only change skips the matrix, and
+  # the header-drift jobs no longer gate pull requests that do not touch generated
+  # artifacts or the generator.
+  changes:
+    name: Changed areas
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.areas.outputs.code }}
+      headers: ${{ steps.areas.outputs.headers }}
+      perf: ${{ steps.areas.outputs.perf }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: areas
+        uses: ./.github/actions/changed-areas
+
   tests:
     name: Tests (release, ${{ matrix.ts_label }})
     runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -89,6 +115,8 @@ jobs:
   tests-opcache-runner:
     name: Tests (opcache active in runner, NTS)
     runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     steps:
       - uses: actions/checkout@v7
 
@@ -127,6 +155,8 @@ jobs:
   tests-macos:
     name: Tests (macOS ${{ matrix.runner-arch.arch }}, ${{ matrix.ts }})
     runs-on: ${{ matrix.runner-arch.runner }}
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     # setup-php installs PHP through Homebrew on macOS, and by default brew runs
     # a full `brew update` before every install and a cleanup after it - tens of
     # seconds of unrelated formula churn on top of the PHP install this job
@@ -216,6 +246,8 @@ jobs:
   tests-windows:
     name: Tests (Windows x64, ${{ matrix.ts }})
     runs-on: windows-latest
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -302,6 +334,8 @@ jobs:
   static-analysis:
     name: PHPStan (level max)
     runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     steps:
       - uses: actions/checkout@v7
       - uses: shivammathur/setup-php@v2
@@ -341,6 +375,8 @@ jobs:
   coding-standards:
     name: Coding standards
     runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     steps:
       - uses: actions/checkout@v7
       - uses: shivammathur/setup-php@v2
@@ -367,6 +403,8 @@ jobs:
   tests-internal-debug:
     name: Internal group (debug build, ${{ matrix.ts_label }})
     runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     # The segfault-prone destructive tests run only against a --enable-debug
     # PHP build, where corruption surfaces as assertion failures. There is no
     # official debug PHP image, so we build one here from the official image's
@@ -525,6 +563,8 @@ jobs:
   header-drift:
     name: Generated headers up to date
     runs-on: ubuntu-latest
+    needs: changes
+    if: needs.changes.outputs.headers == 'true'
     steps:
       - uses: actions/checkout@v7
       - name: Set up Docker Buildx
@@ -611,6 +651,8 @@ jobs:
   header-drift-darwin:
     name: Generated darwin headers up to date (${{ matrix.runner-arch.arch }}, ${{ matrix.ts }})
     runs-on: ${{ matrix.runner-arch.runner }}
+    needs: changes
+    if: needs.changes.outputs.headers == 'true'
     # See tests-macos: skip brew's auto-update/cleanup so setup-php only pays for
     # the PHP install it actually needs.
     env:
@@ -665,6 +707,8 @@ jobs:
   header-drift-windows:
     name: Generated windows headers up to date (${{ matrix.ts }})
     runs-on: windows-latest
+    needs: changes
+    if: needs.changes.outputs.headers == 'true'
     strategy:
       fail-fast: false
       matrix:
