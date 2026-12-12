@@ -47,14 +47,19 @@ jobs:
       - id: areas
         uses: ./.github/actions/changed-areas
 
+  # Linux on both architectures: x64 on ubuntu-latest, arm64 on GitHub's arm64 runner, each
+  # against its own generated definitions (include/<minor>/linux-<arch>-<ts>). The x64 legs keep
+  # their names, so the arm64 ones only add checks.
   tests:
-    name: Tests (release, ${{ matrix.ts_label }})
-    runs-on: ubuntu-latest
+    name: Tests (release, ${{ matrix.ts_label }}${{ matrix.arch == 'arm64' && ', linux-arm64' || '' }})
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     needs: changes
     if: needs.changes.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
+        arch: [x64, arm64]
+        ts: [nts, zts]
         include:
           - ts: nts
             ts_label: NTS
@@ -90,6 +95,11 @@ jobs:
         run: |
           php -r 'exit(ZEND_THREAD_SAFE === ("'"${{ matrix.ts }}"'" === "zts") ? 0 : 1);' \
             || { echo "::error::PHP thread-safety mode does not match the ${{ matrix.ts }} matrix leg"; exit 1; }
+
+      - name: Assert the PHP build matches the matrix leg (Linux ${{ matrix.arch }})
+        run: |
+          php -r 'exit(PHP_OS_FAMILY === "Linux" && php_uname("m") === ("${{ matrix.arch }}" === "arm64" ? "aarch64" : "x86_64") ? 0 : 1);' \
+            || { echo "::error::expected a Linux ${{ matrix.arch }} PHP build"; exit 1; }
 
       - name: Assert the opcache extension is available to the test runner
         run: |
@@ -572,7 +582,7 @@ jobs:
           docker run --rm -v "$PWD:/app" -w /app z-engine-php:debug \
             vendor/bin/phpunit ${{ matrix.opcache_args }}
 
-  # Regenerates the linux-x64-{nts,zts} artifacts natively on the runner - the
+  # Regenerates the linux-{x64,arm64}-{nts,zts} artifacts natively on the runner - the
   # same setup-php build the tests jobs run on - and diffs the committed ones
   # against the result, exactly like the darwin and windows jobs below.
   #
@@ -583,16 +593,18 @@ jobs:
   # was red with a diff nobody could commit. generate.php now refuses such a
   # mismatched image, and CI generates for the interpreter it actually runs.
   #
-  # The nts leg is the canonical build: it also publishes stubs/ and
-  # .phpstorm.meta.php, so only that leg diffs them.
+  # The x64 nts leg is the canonical build: it also publishes stubs/ and
+  # .phpstorm.meta.php, so only that leg diffs them. The arm64 legs run on
+  # GitHub's arm64 runner and diff only their own linux-arm64-* directory.
   header-drift:
-    name: Generated linux headers up to date (${{ matrix.ts }})
-    runs-on: ubuntu-latest
+    name: Generated linux headers up to date (${{ matrix.ts }}${{ matrix.arch == 'arm64' && ', linux-arm64' || '' }})
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     needs: changes
     if: needs.changes.outputs.headers == 'true'
     strategy:
       fail-fast: false
       matrix:
+        arch: [x64, arm64]
         ts: [nts, zts]
     steps:
       - uses: actions/checkout@v7
@@ -612,13 +624,18 @@ jobs:
           php -r 'exit(ZEND_THREAD_SAFE === ("'"${{ matrix.ts }}"'" === "zts") ? 0 : 1);' \
             || { echo "::error::PHP thread-safety mode does not match the ${{ matrix.ts }} matrix leg"; exit 1; }
 
+      - name: Assert the PHP build matches the matrix leg (Linux ${{ matrix.arch }})
+        run: |
+          php -r 'exit(PHP_OS_FAMILY === "Linux" && php_uname("m") === ("${{ matrix.arch }}" === "arm64" ? "aarch64" : "x86_64") ? 0 : 1);' \
+            || { echo "::error::expected a Linux ${{ matrix.arch }} PHP build"; exit 1; }
+
       - name: Regenerate engine definitions natively
         run: php tools/generator/generate.php --native --php=${{ env.PHP_MINOR }} --ts=${{ matrix.ts }}
 
       - name: Fail if the committed artifacts are stale
         run: |
-          paths="include/${PHP_MINOR}/linux-x64-${{ matrix.ts }}"
-          if [ "${{ matrix.ts }}" = nts ]; then
+          paths="include/${PHP_MINOR}/linux-${{ matrix.arch }}-${{ matrix.ts }}"
+          if [ "${{ matrix.arch }}" = x64 ] && [ "${{ matrix.ts }}" = nts ]; then
             paths="${paths} stubs/ .phpstorm.meta.php"
           fi
           # shellcheck disable=SC2086 # the variable is a deliberate word list
