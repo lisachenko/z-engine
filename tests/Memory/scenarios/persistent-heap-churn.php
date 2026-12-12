@@ -69,7 +69,7 @@ for ($cycle = 0; $cycle < 50; $cycle++) {
     }
 
     // Materialize the per-request properties cache on purpose: eviction must release it
-    get_object_vars($alias);
+    get_object_vars($alias); // @phpstan-ignore function.resultUnused
 
     // Every alias (the root AND the narrowed edge) must be gone before eviction
     unset($alias, $left);

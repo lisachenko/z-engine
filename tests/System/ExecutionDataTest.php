@@ -50,7 +50,8 @@ class ExecutionDataTest extends TestCase
     public function testGetSymbolTableReadsMaterializedTable(): void
     {
         $localValue = 'observable-through-symbol-table';
-        get_defined_vars(); // Triggers zend_rebuild_symbol_table() for this frame
+        // Called for its side effect only: zend_rebuild_symbol_table() for this frame
+        get_defined_vars(); // @phpstan-ignore function.resultUnused
 
         $symbolTable = Core::$executor->getExecutionState()->getSymbolTable();
         $this->assertNotNull($symbolTable);
