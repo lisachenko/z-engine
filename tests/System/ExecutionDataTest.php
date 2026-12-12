@@ -257,7 +257,8 @@ class ExecutionDataTest extends TestCase
         // on stricter allocators (PHP 8.5). Swapping is a real capability; not cleaning
         // up after it in the *live* frame is the bug.
         $thisValue->setNativeValue($self);
-        $self->assertSame($self, $this);
+        // A runtime check the analyser cannot follow: the engine just rewrote this frame's This slot
+        $self->assertSame($self, $this); // @phpstan-ignore method.alreadyNarrowedType
     }
 
     public function testHasThisAndGetThisForInstanceMethodFrame(): void
