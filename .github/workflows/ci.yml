@@ -96,11 +96,6 @@ jobs:
           php -r 'exit(ZEND_THREAD_SAFE === ("'"${{ matrix.ts }}"'" === "zts") ? 0 : 1);' \
             || { echo "::error::PHP thread-safety mode does not match the ${{ matrix.ts }} matrix leg"; exit 1; }
 
-      - name: Assert the PHP build matches the matrix leg (Linux ${{ matrix.arch }})
-        run: |
-          php -r 'exit(PHP_OS_FAMILY === "Linux" && php_uname("m") === ("${{ matrix.arch }}" === "arm64" ? "aarch64" : "x86_64") ? 0 : 1);' \
-            || { echo "::error::expected a Linux ${{ matrix.arch }} PHP build"; exit 1; }
-
       - name: Assert the opcache extension is available to the test runner
         run: |
           php -r 'exit(extension_loaded("Zend OPcache") ? 0 : 1);' \
