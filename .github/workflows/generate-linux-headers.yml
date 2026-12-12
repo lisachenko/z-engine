@@ -1,7 +1,7 @@
 name: Generate linux headers
 
-# Generates the linux-x64-{nts,zts} FFI engine definitions natively on Linux
-# runners (the setup-php build of this branch's PHP minor - the same one the
+# Generates the linux-{x64,arm64}-{nts,zts} FFI engine definitions natively on Linux
+# runners (arm64 on GitHub's arm64 runner) (the setup-php build of this branch's PHP minor - the same one the
 # tests jobs run on) and commits them back to the branch, together with the
 # branch-level stubs the canonical nts build publishes (stubs/ and
 # .phpstorm.meta.php).
@@ -73,14 +73,15 @@ jobs:
           fi
 
   generate:
-    name: Generate linux-x64-${{ matrix.ts }}
+    name: Generate linux-${{ matrix.arch }}-${{ matrix.ts }}
     needs: guard
     if: needs.guard.outputs.run == 'true'
     strategy:
       fail-fast: false
       matrix:
+        arch: [x64, arm64]
         ts: [nts, zts]
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -96,10 +97,10 @@ jobs:
           ini-values: ffi.enable=1
           coverage: none
 
-      - name: Assert the build matches the matrix leg (Linux x64, ${{ matrix.ts }})
+      - name: Assert the build matches the matrix leg (Linux ${{ matrix.arch }}, ${{ matrix.ts }})
         run: |
-          php -r 'exit(PHP_OS_FAMILY === "Linux" && php_uname("m") === "x86_64" ? 0 : 1);' \
-            || { echo "::error::expected a Linux x86_64 build"; exit 1; }
+          php -r 'exit(PHP_OS_FAMILY === "Linux" && php_uname("m") === ("${{ matrix.arch }}" === "arm64" ? "aarch64" : "x86_64") ? 0 : 1);' \
+            || { echo "::error::expected a Linux ${{ matrix.arch }} build"; exit 1; }
           php -r 'exit(ZEND_THREAD_SAFE === ("${{ matrix.ts }}" === "zts") ? 0 : 1);' \
             || { echo "::error::PHP thread-safety mode does not match the ${{ matrix.ts }} matrix leg"; exit 1; }
 
@@ -125,19 +126,19 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: gen-debug-linux-x64-${{ matrix.ts }}
+          name: gen-debug-linux-${{ matrix.arch }}-${{ matrix.ts }}
           path: ${{ runner.temp }}/gen-debug
           if-no-files-found: ignore
 
       - name: Smoke-check the artifacts
         run: |
-          dir="include/${PHP_MINOR}/linux-x64-${{ matrix.ts }}"
+          dir="include/${PHP_MINOR}/linux-${{ matrix.arch }}-${{ matrix.ts }}"
           for file in engine.h constants.php layouts.json probe.c; do
             test -s "${dir}/${file}" || { echo "::error::${dir}/${file} is missing or empty"; exit 1; }
           done
           grep -q 'FFI_SCOPE "ZEngine"' "${dir}/engine.h" \
             || { echo "::error::${dir}/engine.h has no FFI_SCOPE declaration"; exit 1; }
-          if [ "${{ matrix.ts }}" = nts ]; then
+          if [ "${{ matrix.arch }}" = x64 ] && [ "${{ matrix.ts }}" = nts ]; then
             for file in stubs/zend-engine-structs.php .phpstorm.meta.php; do
               test -s "${file}" || { echo "::error::the canonical nts build did not publish ${file}"; exit 1; }
             done
@@ -145,15 +146,15 @@ jobs:
 
       - uses: actions/upload-artifact@v7
         with:
-          name: linux-x64-${{ matrix.ts }}
-          path: include/${{ env.PHP_MINOR }}/linux-x64-${{ matrix.ts }}
+          name: linux-${{ matrix.arch }}-${{ matrix.ts }}
+          path: include/${{ env.PHP_MINOR }}/linux-${{ matrix.arch }}-${{ matrix.ts }}
           if-no-files-found: error
 
       # The canonical nts build also owns the branch-level stubs; they travel
       # as one artifact rooted at the repository (their least common ancestor)
       # so the commit job can drop them straight into place.
       - uses: actions/upload-artifact@v7
-        if: matrix.ts == 'nts'
+        if: matrix.arch == 'x64' && matrix.ts == 'nts'
         with:
           name: linux-stubs
           path: |
@@ -180,6 +181,11 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           pattern: linux-x64-*
+          path: include/${{ env.PHP_MINOR }}/
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: linux-arm64-*
           path: include/${{ env.PHP_MINOR }}/
 
       - uses: actions/download-artifact@v8
