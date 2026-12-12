@@ -227,7 +227,8 @@ class ReflectionValueTest extends TestCase
     public function testGetRawString(): void
     {
         $value = self::class;
-        get_defined_vars(); // This triggers Symbol Table rebuilt under the hood
+        // Called for its side effect only: rebuilds the frame's symbol table under the hood
+        get_defined_vars(); // @phpstan-ignore function.resultUnused
 
         $symbolTable = Core::$executor->getExecutionState()->getSymbolTable();
         $this->assertNotNull($symbolTable);

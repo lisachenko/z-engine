@@ -59,8 +59,8 @@ every other target byte-compares against them (see the struct-stub note below):
 | `stubs/zend-engine-structs.php` | one analysis-only PHP class per engine struct (`ZEngine\Generated\*`), never loaded — see "Engine structs are typed by generated stub classes" |
 | `.phpstorm.meta.php` | PhpStorm type map for the `Core::new()/cast()` legacy string literals |
 
-This branch maintains **two thread-safety targets**: `linux-x64-nts` and
-`linux-x64-zts` (the manifest in `tools/generator/symbols.php` is
+This branch maintains **two thread-safety targets** on each Linux architecture:
+`linux-x64-nts`/`linux-x64-zts` and `linux-arm64-nts`/`linux-arm64-zts` (the manifest in `tools/generator/symbols.php` is
 thread-safety-aware — on ZTS the per-thread EG/CG are reached through the TSRM
 offsets instead of the plain extern symbols, see issue #60). Regenerate them
 with:
@@ -68,6 +68,11 @@ with:
 ```bash
 composer gen-headers          # all targets for this branch (needs Docker on Linux)
 ```
+
+The generator always writes the host's own architecture, so the `linux-arm64-*`
+pair is regenerated on an arm64 Linux host or runner (CI's `tests` and
+`header-drift` jobs run an arm64 leg each). Its struct layouts and constants are
+identical to x64's; only libc's `__jmp_buf` typedef differs in `engine.h`.
 
 The generator (`tools/generator/`) runs inside the official `php:<minor>` Docker
 image so the artifacts always match a real build. Regenerate whenever you:
