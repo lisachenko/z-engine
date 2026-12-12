@@ -47,14 +47,19 @@ jobs:
       - id: areas
         uses: ./.github/actions/changed-areas
 
+  # Linux on both architectures: x64 on ubuntu-latest, arm64 on GitHub's arm64 runner, each
+  # against its own generated definitions (include/<minor>/linux-<arch>-<ts>). The x64 legs keep
+  # their names, so the arm64 ones only add checks.
   tests:
-    name: Tests (release, ${{ matrix.ts_label }})
-    runs-on: ubuntu-latest
+    name: Tests (release, ${{ matrix.ts_label }}${{ matrix.arch == 'arm64' && ', linux-arm64' || '' }})
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     needs: changes
     if: needs.changes.outputs.code == 'true'
     strategy:
       fail-fast: false
       matrix:
+        arch: [x64, arm64]
+        ts: [nts, zts]
         include:
           - ts: nts
             ts_label: NTS
@@ -90,6 +95,11 @@ jobs:
         run: |
           php -r 'exit(ZEND_THREAD_SAFE === ("'"${{ matrix.ts }}"'" === "zts") ? 0 : 1);' \
             || { echo "::error::PHP thread-safety mode does not match the ${{ matrix.ts }} matrix leg"; exit 1; }
+
+      - name: Assert the PHP build matches the matrix leg (Linux ${{ matrix.arch }})
+        run: |
+          php -r 'exit(PHP_OS_FAMILY === "Linux" && php_uname("m") === ("${{ matrix.arch }}" === "arm64" ? "aarch64" : "x86_64") ? 0 : 1);' \
+            || { echo "::error::expected a Linux ${{ matrix.arch }} PHP build"; exit 1; }
 
       - name: Assert the opcache extension is available to the test runner
         run: |
@@ -561,10 +571,16 @@ jobs:
             vendor/bin/phpunit ${{ matrix.opcache_args }}
 
   header-drift:
-    name: Generated headers up to date
-    runs-on: ubuntu-latest
+    # Once per Linux architecture: the generator writes the runner's own include/<minor>/linux-<arch>-*
+    # directories, so each leg drift-checks the definitions only its architecture can regenerate.
+    name: Generated headers up to date${{ matrix.arch == 'arm64' && ' (linux-arm64)' || '' }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     needs: changes
     if: needs.changes.outputs.headers == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
     steps:
       - uses: actions/checkout@v7
       - name: Set up Docker Buildx
