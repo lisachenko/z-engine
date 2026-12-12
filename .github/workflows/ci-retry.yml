@@ -1,0 +1,42 @@
+# GitHub's hosted macOS arm64 pool is capacity-constrained: now and then a nightly CI
+# job waits its 15 minutes in the queue, is never picked up ("The job was not acquired
+# by Runner of type hosted even after multiple attempts") and the scheduled run goes
+# red although nothing in the repository is wrong. This re-runs such a run's failed
+# jobs, at most twice, and only when every failed job never got a runner: a real
+# failure (stale generated headers, a failing test) is left red.
+name: Retry CI jobs that got no runner
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  actions: write
+
+jobs:
+  retry:
+    if: >-
+      github.event.workflow_run.event == 'schedule' &&
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.run_attempt < 3
+    runs-on: ubuntu-latest
+    steps:
+      - name: Re-run the failed jobs if none of them got a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          # A job that was never acquired ends cancelled with no runner and no steps.
+          counts=$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/attempts/${ATTEMPT}/jobs?per_page=100" --jq '
+            [.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out")]
+            | "\(length) \(map(select(.runner_id == 0 and (.steps | length) == 0)) | length)"')
+          read -r failed unacquired <<< "${counts}"
+          echo "Run ${RUN_ID}, attempt ${ATTEMPT}: ${failed} failed job(s), ${unacquired} of them never got a runner." >> "${GITHUB_STEP_SUMMARY}"
+          if [ "${failed}" -eq 0 ] || [ "${unacquired}" -ne "${failed}" ]; then
+            echo "Not a runner outage - leaving the run as it is." >> "${GITHUB_STEP_SUMMARY}"
+            exit 0
+          fi
+          gh api -X POST "repos/${GITHUB_REPOSITORY}/actions/runs/${RUN_ID}/rerun-failed-jobs"
+          echo "Re-ran the failed jobs." >> "${GITHUB_STEP_SUMMARY}"
